@@ -6,5 +6,5 @@
   "location": ["Frâncești"],
   "website": ["https://cariere.carmistin.ro"],
   "career": ["https://cariere.carmistin.ro/jobs/"],
-  "scraperFile": "https://github.com/peviitor-scrapers/avirom-poultry-two-srl-python-scraper/actions/workflows/scrape.yml"
+  "scraperFile": "https://github.com/peviitor-scrapers/avirom-poultry-two-srl-python-scraper"
 }
