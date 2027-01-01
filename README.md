@@ -1,35 +1,78 @@
-# AVIROM POULTRY TWO S.R.L. - Python scraper
+# scraper-py — Python scraper template
 
-Scraper pentru joburile **AVIROM POULTRY TWO S.R.L.** (CIF 44107883), brand CARMISTIN, publicate pe
-[portalul de cariere al Grupului Carmistin](https://cariere.carmistin.ro/jobs/). Joburile sunt trimise către
-[peviitor.ro](https://peviitor.ro).
+The unified job-scraper template for [peviitor.ro](https://peviitor.ro), described in
+[chapter 21 — Unified scraper model](../21-unified-scraper-model.md). `requests` + BeautifulSoup,
+pytest, plus an **optional** adaptive layer via [Scrapling](https://github.com/D4Vinci/Scrapling).
 
-## How it works
+> **This is a template.** `config/*.json` ships `{{PLACEHOLDER}}` values — see
+> [chapter 21](../21-unified-scraper-model.md) for what each value means. Copy this
+> folder into a new repo and fill them in.
 
-1. Descarcă pagina de joburi (`GET`) și citește lista de URL-uri din JSON-LD `ItemList`.
-2. Deschide fiecare pagină de job și citește `JobPosting` (titlu, dată, locație, angajator).
-3. Păstrează **doar joburile din Fâncești / Frâncești**, sediul ANAF al acestei firme.
-4. Nu atribuie acestei firme celelalte joburi ale grupului (portalul nu publică entitatea legală:
-   `hiringOrganization = "Carmistin"` ).
-5. Păstrează doar joburile cu `datePosted` de cel mult 180 de zile.
-6. Citește modul de lucru din eticheta vizibilă (`La fața locului` / `Hibrid` / `Remote`).
-7. Nu colectează date personale: nu citește CV-uri, aplicări sau date de contact.
-8. Afișează joburile în format peviitor; le trimite doar cu `--upload`.
+## Where this fits in the peViitor workflow
 
-> La data verificării, cele 5 joburi din Fâncești erau active în portal, dar publicate în februarie 2026,
-> deci sunt mai vechi de 180 de zile și nu sunt încărcate.
+This is **step 3 of 6** of the organization's workflow: pick a free company → reserve it → **build the scraper** → publish → get validated → hand over
+([full guide](https://github.com/peviitor-scrapers/peviitor-evidenta/blob/main/TUTORIAL.md)).
 
-## Run
+- **Reserve the company first** on the [evidence page](https://peviitor-scrapers.github.io/peviitor-evidenta/) (**Rezerva** opens a form; org members only), so nobody builds it twice. A reservation holds for 14 days.
+- **Keep the repo in the `peviitor-scrapers` organization** and put the reserved CIF in `config/company.json` (`"id"`). That is how the evidence page links the repo to the company, marks it `in_lucru`,
+  and later scores it under *Top utilizatori → Scrapere* (validated = active company in Solr, jobs in Solr, ≥ 90% of jobs follow the standard, green CI, score ≥ 80).
+- **Changing hands?** Use the same form on the evidence page (**Preda / renunta**).
 
-```
-python scraper.py            # dry run - nimic nu se trimite
-python scraper.py --upload   # trimite joburile proaspete către peviitor
-```
+## Quick start
 
-## Tests
-
-```
-python -m unittest discover tests -v
+```bash
+python -m venv .venv && . .venv/bin/activate     # or .venv\Scripts\activate on Windows
+pip install -e ".[dev]"
+pytest                                            # run the suite
+python -m scraper.main --dry-run                  # run the pipeline without writing
 ```
 
-No external dependencies - Python 3 standard library only.
+Optional adaptive selectors:
+
+```bash
+pip install -e ".[adaptive]"    # pulls in scrapling
+```
+
+## Layout
+
+| Path | Role |
+|---|---|
+| `config/company.json` | company identity — single source of truth |
+| `config/scraper.json` | sources, **selector cascades**, retry policy, delays |
+| `scraper/self_healing.py` | **generic** cascade: `first_match`, `locate_articles`, `json_ld_job_postings`, `scrapling_text` |
+| `scraper/validate.py` | **generic** data validation + `assert_scrape_yielded_jobs` (canary) |
+| `scraper/fetch.py` | `requests` + retry / full-jitter backoff |
+| `scraper/parse.py` | site-specific: `parse_listing` on the cascade |
+| `scraper/api.py` | peviitor API client |
+| `scraper/main.py` | orchestration: scrape → validate → canary → upsert → diff |
+| `ai/AGENTS.md` | rules + how the cascade works |
+| `ai/SELF-HEALING.md` | the cascade in depth, JS↔Python parity, Scrapling notes |
+
+## The cascade in one paragraph
+
+Every field is extracted by trying strategies top to bottom until one returns a
+non-empty value: **primary CSS → fallback CSS → structural (itemprop / aria /
+JSON-LD) → regex → (optional) Scrapling adaptive relocation**. Each step has its
+own `try/except`; a failed or rescued step is logged immediately. If a whole
+run scrapes nothing, the **canary** raises before any file or API write. Full
+detail in [`ai/SELF-HEALING.md`](ai/SELF-HEALING.md).
+
+## JavaScript-rendered career sites (Playwright)
+
+If the job list is built client-side, `requests` only sees an empty shell. Set
+`rendering` in `config/scraper.json`:
+
+```json
+"rendering": {"mode": "browser", "waitSelector": ".job-card", "timeoutMs": 30000}
+```
+
+`static` (default) never launches a browser; `browser` always renders;
+`auto` renders only when the static HTML parses to zero jobs. The scrape
+workflow installs Chromium only when the mode is not `static`. Locally:
+`python -m playwright install chromium`. Code: `scraper/browser.py`; tests:
+`tests/test_browser.py` (fake Playwright, plus one `@pytest.mark.browser` test
+against real Chromium, skipped if absent: `pytest -m browser`).
+
+## License
+
+MIT.
